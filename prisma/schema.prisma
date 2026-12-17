@@ -1,0 +1,2069 @@
+// Equipment Master Management - Industrial Inspection Report Automation System
+// Prisma schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// =====================================================
+// AUTH & USERS
+// =====================================================
+
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  name          String
+  passwordHash  String
+  role          String   @default("EMPLOYEE") // ADMIN | EMPLOYEE | INSPECTOR | APPROVER (INSPECTOR/APPROVER treated as Employee for routing)
+  active        Boolean  @default(true)
+  // Google OAuth (additive):
+  //   googleId      — Google's stable account id (OIDC `sub`). Null for
+  //                   password-only accounts. Unique ⇒ one Google identity
+  //                   can ever be linked to at most one local account.
+  //   accountStatus — ACTIVE | PENDING. Google-registered users start
+  //                   PENDING and gain access only after an admin approves.
+  //                   Existing users default to ACTIVE (no change).
+  googleId      String?  @unique
+  accountStatus String   @default("ACTIVE")
+  // passwordSet — false ONLY for accounts registered through Google that
+  // have not completed "Set Password" in their profile settings yet (their
+  // passwordHash holds an unusable random value as defence in depth).
+  // Every pre-existing account defaults to true, and accounts created by an
+  // admin or by password registration always have it true.
+  passwordSet   Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  equipment           Equipment[]           @relation("EquipmentCreatedBy")
+  inspections         Inspection[]
+  auditLogs           AuditLog[]
+  pipelineInspections PipelineInspection[]  @relation("PipelineInspectionInspector")
+  approvedReports     PipelineInspection[]  @relation("PipelineInspectionApprover")
+  returnedReports     PipelineInspection[]  @relation("PipelineInspectionReturnedBy")
+  pipeStandardEdits   PipeStandard[]        @relation("PipeStandardVerifiedBy")
+  revisedReports      ReportRevision[]      @relation("ReportRevisionRevisedBy")
+  approvedRevisions   ReportRevision[]      @relation("ReportRevisionApprovedBy")
+  metroInspections    MetroInspection[]     @relation("MetroInspectionInspector")
+  metroApprovedReports MetroInspection[]    @relation("MetroInspectionApprover")
+  metroReturnedReports MetroInspection[]    @relation("MetroInspectionReturnedBy")
+  metroRevisedReports  MetroReportRevision[] @relation("MetroReportRevisionRevisedBy")
+  metroApprovedRevisions MetroReportRevision[] @relation("MetroReportRevisionApprovedBy")
+  rlaAssessments       RlaAssessment[]       @relation("RlaAssessmentInspector")
+  rlaApprovedReports   RlaAssessment[]       @relation("RlaAssessmentApprover")
+  rlaReturnedReports   RlaAssessment[]       @relation("RlaAssessmentReturnedBy")
+  vbtInspections       VbtInspection[]       @relation("VbtInspectionInspector")
+  vbtApprovedReports   VbtInspection[]       @relation("VbtInspectionApprover")
+  vbtReturnedReports   VbtInspection[]       @relation("VbtInspectionReturnedBy")
+  ectInspections       EctInspection[]       @relation("EctInspectionInspector")
+  ectApprovedReports   EctInspection[]       @relation("EctInspectionApprover")
+  ectReturnedReports   EctInspection[]       @relation("EctInspectionReturnedBy")
+  rfetInspections      RfetInspection[]      @relation("RfetInspectionInspector")
+  rfetApprovedReports  RfetInspection[]      @relation("RfetInspectionApprover")
+  rfetReturnedReports  RfetInspection[]      @relation("RfetInspectionReturnedBy")
+  hardnessInspections  HardnessInspection[]  @relation("HardnessInspectionInspector")
+  hardnessApprovedReports HardnessInspection[] @relation("HardnessInspectionApprover")
+  hardnessReturnedReports HardnessInspection[] @relation("HardnessInspectionReturnedBy")
+  utGovInspections     UtGovReport[]         @relation("UtGovReportInspector")
+  utGovApprovedReports UtGovReport[]         @relation("UtGovReportApprover")
+  utGovReturnedReports UtGovReport[]         @relation("UtGovReportReturnedBy")
+  borescopeInspections    BorescopeInspection[] @relation("BorescopeReportInspector")
+  borescopeApprovedReports BorescopeInspection[] @relation("BorescopeReportApprover")
+  borescopeReturnedReports BorescopeInspection[] @relation("BorescopeReportReturnedBy")
+  hoseScopeInspections    HoseScopeInspection[] @relation("HoseScopeReportInspector")
+  hoseScopeApprovedReports HoseScopeInspection[] @relation("HoseScopeReportApprover")
+  hoseScopeReturnedReports HoseScopeInspection[] @relation("HoseScopeReportReturnedBy")
+  tankRlaAssessments      TankRlaAssessment[]   @relation("TankRlaReportInspector")
+  tankRlaApprovedReports  TankRlaAssessment[]   @relation("TankRlaReportApprover")
+  tankRlaReturnedReports  TankRlaAssessment[]   @relation("TankRlaReportReturnedBy")
+}
+
+// =====================================================
+// CLIENTS & PLANTS
+// =====================================================
+
+model Client {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  industry     String?
+  contactName  String?
+  contactEmail String?
+  contactPhone String?
+  address      String?
+  logoPath     String?
+  notes        String?
+  isDemo       Boolean  @default(false)
+  // Metro equipment-category scope: true → selectable in the Metro
+  // (MPT / DPT / UT / WPQT) client dropdown; false → existing
+  // Piping / Vessel / Tank client list, unchanged. Historical Metro
+  // reports keep their original client rows regardless of this flag.
+  metro        Boolean  @default(false)
+  // RLA equipment-category scope: true → selectable in the RLA (Remaining
+  // Life Assessment) client dropdown, mirroring the `metro` flag. Existing
+  // Piping / Vessel / Tank client lists are unchanged.
+  rla          Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  plants               Plant[]
+  equipment            Equipment[]
+  pipelineInspections  PipelineInspection[]
+  engineeringDrawings  EngineeringDrawing[]
+  metroInspections     MetroInspection[]
+  rlaAssessments       RlaAssessment[]
+  vbtInspections       VbtInspection[]
+  ectInspections       EctInspection[]
+  rfetInspections      RfetInspection[]
+  hardnessInspections  HardnessInspection[]
+  utGovReports         UtGovReport[]
+  borescopeInspections BorescopeInspection[]
+  hoseScopeInspections HoseScopeInspection[]
+  tankRlaAssessments   TankRlaAssessment[]
+}
+
+model Plant {
+  id        String   @id @default(cuid())
+  clientId  String
+  name      String
+  location  String?
+  address   String?
+  notes     String?
+  isDemo    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  client    Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  equipment Equipment[]
+  pipelineInspections PipelineInspection[]
+  engineeringDrawings  EngineeringDrawing[]
+  metroInspections    MetroInspection[]
+  rlaAssessments      RlaAssessment[]
+  vbtInspections      VbtInspection[]
+  ectInspections      EctInspection[]
+  rfetInspections     RfetInspection[]
+  hardnessInspections HardnessInspection[]
+  hoseScopeInspections HoseScopeInspection[]
+  tankRlaAssessments   TankRlaAssessment[]
+  utGovReports        UtGovReport[]
+  borescopeInspections BorescopeInspection[]
+}
+
+// =====================================================
+// EQUIPMENT MASTER
+// =====================================================
+
+model Equipment {
+  id                String   @id @default(cuid())
+  equipmentId       String   // human-readable unique ID, e.g. EQ-001
+  name              String
+  category          String   // STORAGE | PRESSURE | SEPARATION | UTILITY | PIPE | VALVE | PUMP | OTHER
+  type              String   // e.g. "Chemical Storage Tank"
+  orientation       String?  // Horizontal | Vertical | Inclined | Not Applicable
+
+  // Dimensional data — nullable because not every field applies to every type.
+  diameter          Float?   // mm
+  height            Float?   // mm
+  length            Float?   // mm
+  width             Float?   // mm
+  capacity          Float?   // m3
+  wallThickness     Float?   // mm
+  // Pipe / heat-exchanger specific
+  nominalDiameter   Float?   // mm (DN)
+  outsideDiameter   Float?   // mm (OD)
+  tubeLength        Float?   // mm (heat exchanger)
+  shellDiameter     Float?   // mm (heat exchanger)
+
+  material          String?
+  manufacturer      String?
+  serialNumber      String?
+
+  clientId          String
+  plantId           String
+  tagNumber         String?
+  dimensionSource   String?  // Approved Engineering Drawing | Manufacturer Drawing | Nameplate | Field Measurement
+  verificationStatus String   @default("Unverified") // Verified | Unverified
+
+  isDemo            Boolean  @default(false)
+  notes             String?
+
+  createdById       String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  client     Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  plant      Plant        @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  createdBy  User         @relation("EquipmentCreatedBy", fields: [createdById], references: [id])
+  inspections Inspection[]
+  engineeringDrawings  EngineeringDrawing[]
+
+  @@unique([clientId, equipmentId])
+  @@index([clientId])
+  @@index([plantId])
+  @@index([category])
+  @@index([type])
+}
+
+// =====================================================
+// INSPECTIONS
+// =====================================================
+
+model Inspection {
+  id              String   @id @default(cuid())
+  equipmentId     String
+  inspectorId     String
+  inspectionDate  DateTime
+  inspectionType  String   // Visual | UT Thickness | Penetrant | Radiography | Pressure Test | Other
+  status          String   @default("Completed") // Scheduled | In-Progress | Completed | Failed
+  summary         String?
+  observations    String?
+  // Free-form recorded measurements as JSON: [{label, value, unit, notes}]
+  measurements    String?
+  photoCount      Int      @default(0)
+  reportPath      String?
+  isDemo          Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  equipment Equipment @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+  inspector User      @relation(fields: [inspectorId], references: [id])
+
+  @@index([equipmentId])
+  @@index([inspectorId])
+}
+
+// =====================================================
+// AUDIT LOG
+// =====================================================
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  userName  String?
+  action    String   // CREATE | UPDATE | DELETE | LOGIN | EXPORT | IMPORT | APPROVE | OVERRIDE
+  entity    String   // Equipment | Client | Plant | Inspection | User | PipelineInspection | PipeStandard | ComponentType
+  entityId  String?
+  details   String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entity])
+  @@index([userId])
+}
+
+// =====================================================
+// PIPE STANDARD REFERENCE DATA (ASME B36.10M / B36.19M)
+// =====================================================
+// Wall thickness values seeded from the publicly published ASME
+// reference tables for the most commonly used nominal pipe sizes and
+// schedules. These values MUST be re-verified against the licensed /
+// official ASME standard edition by an authorized administrator before
+// production use. An admin can edit, add, or delete entries, and every
+// edit is recorded with verifiedBy + verifiedAt + audit log entry.
+
+model PipeStandard {
+  id              String   @id @default(cuid())
+  standard        String   // "ASME B36.10M" | "ASME B36.19M"
+  edition         String   // e.g. "2018"
+  nominalSizeInch String   // e.g. "2" or "1/2"
+  nominalSizeMm   Float   // e.g. 60.3
+  dn              String   // e.g. "DN50"
+  schedule        String   // e.g. "SCH 40", "STD", "XS", "XXS", "SCH 40S"
+  wallThicknessMm Float   // nominal wall thickness in mm
+  oD_mm           Float?   // outside diameter (mm) when applicable
+  isVerified      Boolean  @default(false)
+  verifiedById    String?
+  verifiedAt      DateTime?
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  verifiedBy      User?    @relation("PipeStandardVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
+  measurements    ThicknessMeasurement[]
+
+  @@unique([standard, edition, nominalSizeInch, schedule])
+  @@index([standard, nominalSizeInch])
+}
+
+// =====================================================
+// COMPONENT TYPES (editable dropdown)
+// =====================================================
+// PIPE, ELBOW, TEE, REDUCER, FLANGE, OTHER. Admin-extensible.
+
+model ComponentType {
+  id        String   @id @default(cuid())
+  code      String   @unique // PIPE, ELBOW, TEE, REDUCER, FLANGE, OTHER
+  label     String   // display label
+  sortOrder Int      @default(0)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  thicknessMeasurements ThicknessMeasurement[]
+}
+
+// =====================================================
+// PIPELINE INSPECTION REPORT
+// =====================================================
+// A single UT thickness measurement report on a pipeline section.
+// Header captures client/plant/pipeline identity; rows are individual
+// measurement points (ThicknessMeasurement).
+
+model PipelineInspection {
+  id                       String   @id @default(cuid())
+  reportNumber             String   // human-readable report number, e.g. "UT-COR-ENN-001"
+  // ─── Report type selector ───
+  // PIPELINE_THICKNESS  → Pipeline Thickness Measurement Report (existing)
+  // PIPELINE_VISUAL     → Pipeline Visual Inspection Report
+  // PIPELINE_CONDITION  → Pipeline Inspection / Condition Assessment Report
+  // PIPELINE_DPT        → DPT / DPPT Dye Penetrant Testing Report
+  // Existing rows get the default (PIPELINE_THICKNESS) so no data is lost.
+  reportType               String   @default("PIPELINE_THICKNESS")
+  clientId                 String
+  plantId                  String
+  inspectionArea           String?  // free text / searchable
+    address                 String?  // Editable site/client address printed on the report (auto-filled from client or plant master data when a report is created)
+  pipelineDescription      String?  // free text / searchable
+  pipelineIdentificationNumber String? // free text / searchable
+  isometricDrawingNumber   String? // free text / searchable
+  materialOfConstruction   String? // e.g. Carbon Steel, SS316
+  applicableStandard       String? // e.g. "ASME B36.10M"
+  standardEdition          String? // e.g. "2018"
+  examinationStandard      String? // e.g. "ASME Sec-V, Art. 4" — optional, user-selected
+
+  inspectionDate           DateTime @default(now()) // preserved for backward compat
+  fromDate                 DateTime? // Start date of inspection/service activity
+  inspectedByDate          DateTime? // Sign-off: Inspected By date (editable picker; null → PDF falls back to fromDate)
+  toDate                   DateTime?   // End date of inspection/service activity
+  primaryPhotoPath         String?  // Path to the primary inspection photo (pipeline/vessel/equipment)
+  // Approval workflow statuses:
+  //   Draft                  — employee is still editing the report
+  //   Submitted for Review    — employee has submitted; waiting for admin
+  //   Returned for Revision   — admin returned with comments; employee must fix and resubmit
+  //   Approved                — admin approved; PDF is the current approved version
+  //   Changes Pending Review  — employee edited an Approved report; new revision pending admin review
+  status                   String   @default("Draft")
+  // When the report was last sent for review (submit action) — drives the
+  // "Submitted <date time>" display and the admin review queue ordering.
+  submittedAt              DateTime?
+  revisionNumber           Int      @default(1)
+
+  inspectorId              String
+  inspectorName            String   // editable — inspector's name as typed by the user
+  approvedByName           String?  // editable — approver's name as typed by the user (also auto-filled during approval if empty)
+  findingsSummary          String?  // overall findings section
+  comments                 String?  // general comments
+  // Large multiline inspection description for Step 3 of the form
+  inspectionDescription     String?
+  // Custom column definitions stored as JSON: [{id, name, unit}]
+  // These are user-added columns beyond the 11 default system columns.
+  customColumns            String?
+
+  // ─── Multi-table grouping (additive, optional) ───
+  // JSON array describing every Thickness table in this report:
+  //   [{ "id": "default", "label": "Thickness Pipeline Table 1", "sortOrder": 0 },
+  //    { "id": "t_1700000000000", "label": "Thickness Pipeline Table 2", "sortOrder": 1 }]
+  // Null/empty → single default table (legacy behaviour). Each row in
+  // ThicknessMeasurement carries a `tableGroup` matching one of these ids.
+  thicknessTablesConfig    String?
+  // Photos stored as JSON array (legacy): [{path, caption, uploadedAt}]
+  // Also tracked individually via the ReportPhoto model below for
+  // proper relational storage and retrieval.
+  photos                   String?
+
+  // Override tracking (admin-approved nominal thickness override)
+  overrideReason           String?
+  overrideAppliedById      String?
+  overrideAppliedAt        DateTime?
+
+  // Approval tracking (when admin approves)
+  approvedById             String?
+  approvedAt               DateTime?
+  approvalNotes            String?
+
+  // Return-for-revision tracking (when admin returns the report)
+  returnedById             String?
+  returnedAt               DateTime?
+  reviewComments           String?  // mandatory when admin returns for revision
+
+  // Pointer to the currently-approved revision (when status=Approved or
+  // Changes Pending Review). Null when the report has never been approved.
+  currentApprovedRevisionId String?
+
+  // PDF artifact (generated PDF path) — always reflects the latest revision
+  pdfPath                  String?
+  signedPdfPath            String?
+
+  // ─── PIPELINE CONDITION ASSESSMENT fields ───
+  // Single-instance per report (no child rows needed). Populated when
+  // reportType = PIPELINE_CONDITION. Stored as nullable scalars so the
+  // existing thickness-measurement workflow is not affected.
+  pipelineAgeYears         Float?   // Pipeline Age, if available
+  serviceFluid             String?  // Service / Fluid
+  operatingCondition       String?  // Operating Condition (Normal / Elevated / Cyclic / etc.)
+  overallConditionRating   String?  // Overall Condition Rating (Excellent / Good / Fair / Poor)
+  corrosionCondition       String?  // Corrosion Condition (free text)
+  damageAssessment         String?  // Damage Assessment (free text)
+  previousInspectionRef    String?  // Previous Inspection Reference (report no / date)
+  currentInspectionFindings String? // Current Inspection Findings (free text, multi-line)
+  riskPriorityLevel        String?  // Risk / Priority Level (Low / Medium / High / Critical)
+  recommendations          String?  // Recommendations (free text, multi-line)
+  nextInspectionRecommendation String? // Next Inspection Recommendation
+
+  // ─── NEW REPORT SECTIONS (all report types) ───
+  // These appear after the measurement/observation data and before the
+  // inspection photos in the final PDF. They are editable in the form
+  // (Step 4: Findings & Photos) and visible during review.
+  siteObservationSummary   String?  // Summary of Site Observations
+  results                  String?  // Results
+  conclusion               String?  // Conclusion
+
+  // ─── SIGN-OFF FIELDS ───
+  // The existing inspectorName / approver fields are preserved.
+  // New fields for the three-signatory sign-off:
+  //   Inspected By → inspectorName (existing) + inspectorDesignation (new)
+  //   Second Reviewed By → secondReviewedByName + secondReviewedByDesignation + secondReviewedAt
+  //   Approved By → approver.name (existing) + approvedByDesignation (new) + approvedAt (existing)
+  inspectorDesignation       String?  // Designation of the inspector
+  secondReviewedById         String?  // User who did the second review
+  secondReviewedByName       String?  // Name snapshot
+  secondReviewedByDesignation String? // Designation
+  secondReviewedAt           DateTime? // Date of second review
+  approvedByDesignation      String?  // Designation of the approver
+
+  // ─── DPT / DPPT REPORT FIELDS ───
+  // Populated when reportType = PIPELINE_DPT
+  dptDateOfExamination       DateTime? // Date of Examination (editable)
+  dptSolventCleaner          String?  // Solvent / Cleaner material used (Consumable Details) — legacy combined string, kept in sync
+  dptPenetrant               String?  // Penetrant material used (Consumable Details) — legacy combined string, kept in sync
+  dptDeveloper               String?  // Developer material used (Consumable Details) — legacy combined string, kept in sync
+  // Piping DPT consumables — split Type/Make + Product/Description entry per
+  // consumable (DPT consumable-details redesign; the legacy combined strings
+  // above are preserved and kept in sync as "Make / Product").
+  dptSolventMake             String?  // Solvent — Type / Make
+  dptSolventProduct          String?  // Solvent — Product / Description
+  dptPenetrantMake           String?  // Penetrant — Type / Make
+  dptPenetrantProduct        String?  // Penetrant — Product / Description
+  dptDeveloperMake           String?  // Developer — Type / Make
+  dptDeveloperProduct        String?  // Developer — Product / Description
+  dptCustomColumns           String?  // JSON: [{id, name, unit}] custom columns for DPT table
+
+  // ─── DYE PENETRANT PROCEDURE FIELDS ───
+  // Populated when reportType = PIPELINE_DPT. Two-column "DYE PENETRANT
+  // PROCEDURE" section in the PDF, with the field name on the left and
+  // the editable value on the right. All values are typeable/editable.
+  dptTestingStandard                String? // Testing Standard
+  dptAcceptanceCriteria             String? // Acceptance Criteria
+  dptSurfacePreparation             String? // Surface Preparation
+  dptSurfaceTemperature             String? // Surface Temperature
+  dptPenetrantType                  String? // Penetrant Type
+  dptPenetrantProcess               String? // Penetrant Process
+  dptMethodOfPreCleaning            String? // Method of Pre-cleaning
+  dptDryingTimeAfterPreCleaning     String? // Drying Time After Pre-cleaning
+  dptMethodOfApplyingPenetrant      String? // Method of Applying Penetrant
+  dptPenetratingTime                String? // Penetrating Time
+  dptMethodOfRemovingExcessPenetrant String? // Method of Removing Excess Penetrant
+  dptMethodOfApplyingDeveloper      String? // Method of Applying Developer
+  dptDevelopmentTime                String? // Development Time
+  dptInterpretationTime             String? // Interpretation Time
+  dptLightingEquipment              String? // Lighting Equipment
+  dptPostCleaning                   String? // Post Cleaning
+
+  // ─── MPT (MAGNETIC PARTICLE TESTING) PROCEDURE FIELDS ───
+  // Populated when reportType = PIPELINE_MPT. Two-column
+  // "MAGNETIC PARTICLE TESTING PARAMETERS" section in the PDF.
+  // All values are typeable/editable unless noted.
+  mptDateOfExamination              DateTime? // Date of Examination (calendar picker)
+  mptTestingStandard                String? // Testing Standard
+  mptAcceptanceCriteria             String? // Acceptance Criteria
+  mptSurfacePreparation             String? // Surface preparation
+  mptSurfaceTemperature             String? // Surface temperature
+  mptInstrumentSerialNo             String? // Instrument Serial No.
+  mptTypeOfInstrument               String? // Type of Instrument (Electromagnetic Yoke / Permanent Magnet Yoke / Magnetic Prod)
+  mptTypeOfMagnetization            String? // Type of Magnetization (AC / DC / HWDC / Permanent Magnet)
+  mptCalibrationDate                DateTime? // Instrument / Calibration Date (calendar picker)
+  tmptCalibrationDate               DateTime? // Tank MPT Instrument / Calibration Date (calendar picker)
+  mptMethod                         String? // MPT Method
+  mptTypeOfCurrent                  String? // Type of Current
+  mptAcYokeLiftingCapacity          String? // AC Yoke Lifting Capacity
+  mptContrastMedium                 String? // Contrast Medium
+  mptMethodOfPreCleaning            String? // Method of Pre cleaning
+  mptMethodOfApplyingWhiteContrast  String? // Method of applying White Contrast
+  mptAcYokePoleSpacing              String? // AC Yoke Pole Spacing
+  mptMagneticMedium                 String? // Magnetic Medium
+  mptMethodOfApplyingMagneticMedium String? // Method of applying Magnetic Medium
+  mptDevelopmentTime                String? // Development time
+  mptInterpretationTime             String? // Interpretation time
+  mptLightingEquipment              String? // Lightning Equipment
+  mptPostCleaning                   String? // Post cleaning
+  // MPT Consumable Details
+  mptWhiteContrast                  String? // White Contrast (consumable)
+  mptWetParticleIronInk             String? // Wet Particle Iron Ink (consumable, legacy single text)
+  mptWhiteContrastMake              String? // White Contrast — Make
+  mptWhiteContrastProduct           String? // White Contrast — Product / Description
+  mptInkMake                        String? // Wet Magnetic Particle Ink / Suspension — Make
+  mptInkProduct                     String? // Wet Magnetic Particle Ink / Suspension — Product / Description
+  // MPT custom columns for the observation table
+  mptCustomColumns                  String?  // JSON: [{id, name, unit}]
+
+  // ─── UT (ULTRASONIC TEST) REPORT FIELDS ───
+  // Populated when reportType = PIPELINE_UT. UT-specific header fields
+  // stored directly on the report. Multi-row tables (equipment, probes,
+  // test results) are stored as JSON strings.
+  utSubContract                     String?  // Sub Contract
+  utProject                         String?  // Project
+  utJobLocation                     String?  // Job Location
+  utJobDescription                  String?  // Job Description
+  utMaterial                        String?  // Material
+  utCouplant                        String?  // Couplant
+  utReferenceDocuments              String?  // Reference Documents
+  utProcedureNo                     String?  // UT Procedure No.
+  utAcceptanceStandard              String?  // Acceptance Standard
+  utUfdDetails                      String?  // UFD Details (multiline text)
+  // Scanning details (single-instance fields)
+  utCalibrationBlock                String?  // Calibration Block (DAC Block)
+  utExtentOfExamination             String?  // Extent of Examination
+  utSurfaceCondition                String?  // Surface Condition
+  utReferenceLevel                  String?  // Reference Level
+  utFlawSizingTechnique             String?  // Flaw Sizing Technique
+  utInspectionNote                  String?  // Inspection note (multiline, below Test Results)
+  // Multi-row tables stored as JSON
+  utEquipmentRows                   String?  // JSON: [{equipmentType, machineMake, model, mcSrNo, calibrationDueDate}]
+  utProbeRows                       String?  // JSON: [{probeType, probeAngle, frequency, size, probeNo, range, referenceDb, scanningDb}]
+  utTestResultRows                  String?  // JSON: [{description, beamId, noOfJoints, thickness, weldType, moc, totalMeter, results}]
+  utCustomColumns                   String?  // JSON: [{id, name, unit}] (reserved for future)
+
+  // ─── WELD SCAN SPECIFIC FIELDS ───
+  // Populated when reportType = PIPELINE_WELD_SCAN. Stored as JSON strings.
+  // Multi-row tables for instrument details, probe details, and test results.
+  wsScanningCalibrationBlock        String?  // Calibration Block (typeable)
+  wsScanningReferenceLevel          String?  // Reference Level (typeable)
+  wsScanningExtentOfExamination     String?  // Extent of Examination (typeable)
+  wsScanningSurfaceCondition        String?  // Surface Condition (dropdown: Clean & Smooth Surface / Rough Surface / Painted Surface)
+  wsScanningFlawSizingTechnique     String?  // Legacy: former Flaw Sizing Technique dropdown (6/12/18 dB Drop) — no longer written by the form; kept for old records
+  wsInstrumentRows                  String?  // JSON: [{equipmentType, machineMake, model, mcSrNo, calibrationDueDate}]
+  wsProbeRows                       String?  // JSON: fixed 4-probe grid [{probeType, probeAngle, frequency, size, probeNo, range, referenceDb, scanningDb}] — type/angle structural, values user-entered
+  wsTestResultRows                  String?  // JSON: [{description, identificationNo, weldType, probe, bp, sd, depth, echoHeight, length, observation, result}]
+  wsScanningCalibrationBlockSpec    String?  // Weld Scan: admin-configured exact specification/step values of the selected calibration block
+  wsProbeTypeHidden                 Boolean? // Weld Scan (PIPELINE only): Probe Type column hidden in Test Results (display-only; data kept)
+  vwsCalibrationBlockSpec           String?  // Vessel Weld Scan: admin-configured exact specification/step values of the selected calibration block
+
+  // ─── EQUIPMENT TYPE + VESSEL FIELDS ───
+  // equipmentType records the selection made in the report-creation flow
+  // ("PIPING" or "VESSEL"). Null for legacy rows created before this
+  // field existed. vesselOrientation is required for VESSEL_UTM reports
+  // ONLY ("HORIZONTAL" or "VERTICAL" — the UT Thickness Measurement is
+  // the only module that asks for one; it decides the readings-table
+  // structure). Other report types store null; old Vessel DPT/MPT rows
+  // keep their legacy value but no longer display it.
+  equipmentType             String?  // PIPING | VESSEL | TANK
+  vesselOrientation         String?  // HORIZONTAL | VERTICAL (VESSEL_UTM only)
+
+  // ─── VESSEL DPT CONSUMABLE DETAILS ───
+  // Populated when reportType = VESSEL_DPT. Separate Make / Product /
+  // Batch Number / Expiry Date entry for each of the three consumables.
+  // All typeable text (expiry dates are free text, e.g. "Nov-2027").
+  vdptSolventMake           String?  // Solvent — Make
+  vdptSolventProduct        String?  // Solvent — Product / Description
+  vdptSolventBatchNo        String?  // Solvent — Batch Number
+  vdptSolventExpiry         String?  // Solvent — Expiry Date
+  vdptPenetrantMake         String?  // Penetrant — Make
+  vdptPenetrantProduct      String?  // Penetrant — Product / Description
+  vdptPenetrantBatchNo      String?  // Penetrant — Batch Number
+  vdptPenetrantExpiry       String?  // Penetrant — Expiry Date
+  vdptDeveloperMake         String?  // Developer — Make
+  vdptDeveloperProduct      String?  // Developer — Product / Description
+  vdptDeveloperBatchNo      String?  // Developer — Batch Number
+  vdptDeveloperExpiry       String?  // Developer — Expiry Date
+
+  // ─── VESSEL MPT (MAGNETIC PARTICLE TESTING) FIELDS ───
+  // Populated when reportType = VESSEL_MPT. The 19 MPT procedure
+  // parameters reuse the existing mpt* fields above (identical field
+  // set — Type of Instrument / Sl. No., MPT Method, Type of Current,
+  // AC Yoke Lifting Capacity, Contrast Medium, AC Yoke Pole Spacing,
+  // Magnetic Medium, etc.). Only the consumables and the testing-details
+  // rows are vessel-specific:
+  //   • vmpt* consumable fields — separate Make / Product / Lot Number /
+  //     Expiry Date entry for each of the two consumables (White Contrast
+  //     and Wet Particle Iron Ink). All typeable text (expiry dates are
+  //     free text, e.g. "Nov-2027").
+  //   • vmptRows — JSON array of testing-details rows:
+  //     [{ "partDetails": "...", "idNo": "...", "weldDimension": "...",
+  //        "indicationSize": "...", "observationResult": "..." }]
+  vmptWhiteContrastMake     String?  // White Contrast — Make
+  vmptWhiteContrastProduct  String?  // White Contrast — Product / Description
+  vmptWhiteContrastLotNo    String?  // White Contrast — Lot Number
+  vmptWhiteContrastExpiry   String?  // White Contrast — Expiry Date
+  vmptInkMake               String?  // Wet Particle Iron Ink — Make
+  vmptInkProduct            String?  // Wet Particle Iron Ink — Product / Description
+  vmptInkLotNo              String?  // Wet Particle Iron Ink — Lot Number
+  vmptInkExpiry             String?  // Wet Particle Iron Ink — Expiry Date (legacy)
+  vmptTypeOfInstrument      String?  // Type of Instrument (Electromagnetic Yoke / Permanent Magnet Yoke / Magnetic Prod)
+  vmptTypeOfMagnetization   String?  // Type of Magnetization (AC / DC / HWDC / Permanent Magnet)
+  vmptRows                  String?  // JSON testing-details rows (see above)
+
+  // ─── VESSEL WELD SCAN FIELDS ───
+  // Populated when reportType = VESSEL_WELD_SCAN. Completely separate
+  // from the Piping Weld Scan (reportType = PIPELINE_WELD_SCAN, which
+  // uses the ws* fields above — those stay untouched). Parameters follow
+  // the Vessel Weld Scan reference layout: General Information /
+  // Equipment Details / Cable Details / Probe Details / Calibration
+  // Details / Other Testing Parameters. Nothing is hardcoded — every
+  // value is typed by the user.
+  // General Information
+  vwsDateOfExamination      DateTime? // Date of Examination (calendar picker)
+  vwsTestingStandard        String?  // Testing Standard
+  vwsAcceptanceCriteria     String?  // Acceptance Criteria
+  vwsUtProcedure            String?  // UT Procedure
+  // Equipment Details
+  vwsEquipmentMake          String?  // Equipment Make
+  vwsEquipmentModel         String?  // Equipment Model
+  vwsEquipmentSerialNo      String?  // Equipment Serial Number
+  vwsCalibrationDueDate     DateTime? // Calibration Due Date (calendar picker)
+  // Cable Details
+  vwsCableLength            String?  // Cable Length
+  vwsCableType              String?  // Cable Type
+  // Probe Details — fixed 4-probe grid (Longitudinal Wave 0°, Shear Wave
+  // 45°, Shear Wave 60°, Shear Wave 70°). JSON array:
+  //   [{ "probeType": "Longitudinal Wave", "probeAngle": "0°",
+  //      "frequency": "...", "probeSize": "...", "serialNo": "..." }]
+  vwsProbeDetails           String?
+  // Calibration Details
+  vwsCalibrationBlock       String?  // Calibration Block
+  vwsCalibrationBlockMoc    String?  // Material / MOC of Calibration Block
+  vwsReferenceReflector     String?  // Reference Reflector
+  vwsReferenceLevel         String?  // Reference Level
+  // Other Testing Parameters
+  vwsFlawSizingTechnique    String?  // Flaw Sizing Technique
+  vwsSurfaceTemperature     String?  // Surface Temperature
+  vwsTestingMethod          String?  // Method
+  vwsCouplant               String?  // Couplant
+  vwsSurfacePreparation     String?  // Surface Preparation
+  vwsSurfaceFinish          String?  // Surface Finish
+  vwsExtentOfScanning       String?  // Extent of Scanning
+  // Testing Details rows — Vessel-specific column set:
+  //   Sl. No | Component | Plate / Weld ID | Weld Dimension | Probe Angle |
+  //   Probe Frequency | Observation & Result
+  // JSON array:
+  //   [{ "component": "...", "plateWeldId": "...", "weldDimension": "...",
+  //      "probeAngle": "...", "probeFrequency": "...", "observationResult": "..." }]
+  vwsDetailRows             String?
+
+  // ─── VESSEL UT THICKNESS MEASUREMENT FIELDS ───
+  // Populated when reportType = VESSEL_UTM. Completely separate from the
+  // Piping Thickness Measurement (reportType = PIPELINE_THICKNESS, which
+  // uses the ThicknessMeasurement child table and stays untouched) and
+  // from the Vessel Weld Scan vws* fields above. The readings shape
+  // follows the orientation (vesselOrientation, VESSEL_UTM only):
+  //   • HORIZONTAL → clock rows (12 / 3 / 6 / 9 o'clock, dynamic readings
+  //     per position) in vutmShellRows;
+  //   • VERTICAL   → direction rows (East / West / North / South, one row
+  //     per component + direction, dynamic readings) in vutmShellRows.
+  // vutmDishRows and vutmNozzleRows are legacy columns kept for old
+  // reports.
+  // Parameters — UT Thickness Measurement Parameters form:
+  vutmDateOfExamination     DateTime? // Date of Examination (calendar picker)
+  vutmTestingStandard       String?  // Testing Standard
+  vutmAcceptanceCriteria    String?  // Acceptance Criteria
+  vutmUtProcedure           String?  // UT Procedure
+  vutmEquipmentMake         String?  // Equipment Make
+  vutmEquipmentModel        String?  // Equipment Model
+  vutmEquipmentSerialNo     String?  // Equipment Serial Number
+  vutmCalibrationDueDate    DateTime? // Calibration Due Date (calendar picker)
+  vutmCableLengthAndType    String?  // Cable Length and Type (legacy combined field; Vessel UT / Combined reports)
+  // RLA (RLE) split cable fields — the RLA UT Thickness Measurement
+  // Parameters table shows "Cable Type" (free text) and "Cable Length"
+  // (numeric, meters) as two independent rows.
+  rleCableType              String?  // RLA Cable Type (free text)
+  rleCableLength            String?  // RLA Cable Length (numeric, meters)
+  // Longitudinal Wave (0°) probe rows — repeatable. JSON array:
+  //   [{ "frequency": "...", "probeSize": "...", "serialNo": "..." }]
+  vutmLwProbeRows           String?
+  vutmTypeOfCrystal         String?  // Type of Crystal
+  vutmCalibrationBlock      String?  // Calibration Block Dimension / MOC
+  vutmSurfaceTemperature    String?  // Surface Temperature (e.g. "32 °C")
+  vutmMethod                String?  // Method
+  vutmCouplant              String?  // Couplant
+  vutmSurfacePreparation    String?  // Surface Preparation
+  vutmSurfaceFinish         String?  // Surface Finish
+  // Wall Loss (%) column toggle for the UT Thickness Measurement
+  // readings table: controls whether the computed Wall Loss column is
+  // included in the on-screen report and the generated PDF. Null /
+  // undefined = include (default true for existing reports).
+  vutmWallLossInReport      Boolean?
+  // Readings rows — Minimum Measured Thickness is always recomputed from
+  // the spot readings (never trusted from the client payload).
+  // Shell rows for HORIZONTAL vessels — JSON array:
+  //   [{ "moc": "...", "componentType": "Shell-1", "componentId": "...",
+  //      "nominalThickness": "...",
+  //      "c12": ["s1","s2","s3","s4"], "c3": [...], "c6": [...], "c9": [...] }]
+  // Shell rows for VERTICAL vessels — JSON array:
+  //   [{ "moc": "...", "componentType": "Shell-1", "direction": "East",
+  //      "nominalThickness": "...", "spot1": "...", "spot2": "...",
+  //      "spot3": "...", "spot4": "..." }]
+  vutmShellRows             String?
+  // Dish-end rows (Top Dish / Bottom Dish, direction-based). JSON array:
+  //   [{ "component": "Top Dish", "direction": "East",
+  //      "spot1": "...", "spot2": "...", "spot3": "...", "spot4": "..." }]
+  vutmDishRows              String?
+  // Nozzle rows. JSON array:
+  //   [{ "nozzleId": "N1", "nominalThickness": "...", "size": "...",
+  //      "schedule": "...", "moc": "...", "spot1": "...", "spot2": "...",
+  //      "spot3": "...", "spot4": "..." }]
+  vutmNozzleRows            String?
+
+  // ─── TANK (STORAGE TANK) FIELDS ───
+  // Populated when reportType = TANK_DPT / TANK_MPT / TANK_WELD_SCAN /
+  // TANK_UTM (the Tank equipment category — Storage Tank). Completely
+  // separate from the Vessel (vdpt*/vmpt*/vws*/vutm*) and Piping
+  // (dpt*/mpt*/ws*, ThicknessMeasurement) field groups above — storage-
+  // tank reports never read or write Vessel/Piping columns. Dates are
+  // DateTime columns; JSON row columns store arrays of row objects.
+
+  // ─── TANK DPT (reportType = TANK_DPT) ───
+  // 17 DPT procedure parameters + consumables (Solvent / Penetrant /
+  // Developer × Make / Product / Batch No. / Expiry) + testing-details
+  // rows [{partDetails, idNo, weldDimension, indicationSize,
+  // observationResult}].
+  tdptDateOfExamination      DateTime?
+  tdptTestingStandard        String?
+  tdptAcceptanceCriteria     String?
+  tdptSurfacePreparation     String?
+  tdptSurfaceTemperature     String?
+  tdptPenetrantType          String?
+  tdptPenetrantProcess       String?
+  tdptMethodOfPreCleaning    String?
+  tdptDryingTimeAfterPreCleaning String?
+  tdptMethodOfApplyingPenetrant String?
+  tdptPenetratingTime        String?
+  tdptMethodOfRemovingExcessPenetrant String?
+  tdptMethodOfApplyingDeveloper String?
+  tdptDevelopmentTime        String?
+  tdptInterpretationTime     String?
+  tdptLightingEquipment      String?
+  tdptPostCleaning           String?
+  tdptSolventMake            String?
+  tdptSolventProduct         String?
+  tdptSolventBatchNo         String?
+  tdptSolventExpiry          String?
+  tdptPenetrantMake          String?
+  tdptPenetrantProduct       String?
+  tdptPenetrantBatchNo       String?
+  tdptPenetrantExpiry        String?
+  tdptDeveloperMake          String?
+  tdptDeveloperProduct       String?
+  tdptDeveloperBatchNo       String?
+  tdptDeveloperExpiry        String?
+  tdptObservationRows        String?
+
+  // ─── TANK MPT (reportType = TANK_MPT) ───
+  // 19 MPT procedure parameters + consumables (White Contrast / Wet
+  // Particle Iron Ink × Make / Product / Lot No. / Expiry) + testing-
+  // details rows [{partDetails, idNo, weldDimension, indicationSize,
+  // observationResult}].
+  tmptDateOfExamination      DateTime?
+  tmptTestingStandard        String?
+  tmptAcceptanceCriteria     String?
+  tmptSurfacePreparation     String?
+  tmptSurfaceTemperature     String?
+  tmptInstrumentSerialNo     String?
+  tmptTypeOfInstrument       String?
+  tmptTypeOfMagnetization    String?
+  tmptMethod                 String?
+  tmptTypeOfCurrent          String?
+  tmptAcYokeLiftingCapacity  String?
+  tmptContrastMedium         String?
+  tmptMethodOfPreCleaning    String?
+  tmptMethodOfApplyingWhiteContrast String?
+  tmptAcYokePoleSpacing      String?
+  tmptMagneticMedium         String?
+  tmptMethodOfApplyingMagneticMedium String?
+  tmptDevelopmentTime        String?
+  tmptInterpretationTime     String?
+  tmptLightingEquipment      String?
+  tmptPostCleaning           String?
+  tmptWhiteContrastMake      String?
+  tmptWhiteContrastProduct   String?
+  tmptWhiteContrastLotNo     String?
+  tmptWhiteContrastExpiry    String?
+  tmptInkMake                String?
+  tmptInkProduct             String?
+  tmptInkLotNo               String?
+  tmptInkExpiry              String?
+  tmptRows                   String?
+
+  // ─── TANK WELD SCAN (reportType = TANK_WELD_SCAN) ───
+  // Weld Scan Testing Parameters (grouped) + fixed 4-probe grid
+  // [{probeType, probeAngle, frequency, probeSize, serialNo}] + testing
+  // details rows [{component, plateWeldId, weldDimension, probeAngle,
+  // probeFrequency, observationResult}].
+  twsDateOfExamination       DateTime?
+  twsTestingStandard         String?
+  twsAcceptanceCriteria      String?
+  twsUtProcedure             String?
+  twsEquipmentMake           String?
+  twsEquipmentModel          String?
+  twsEquipmentSerialNo       String?
+  twsCalibrationDueDate      DateTime?
+  twsCableLength             String?
+  twsCableType               String?
+  twsProbeDetails            String?
+  twsCalibrationBlock        String?
+  twsCalibrationBlockMoc     String?
+  twsReferenceReflector      String?
+  twsReferenceLevel          String?
+  twsFlawSizingTechnique     String?
+  twsSurfaceTemperature      String?
+  twsTestingMethod           String?
+  twsCouplant                String?
+  twsSurfacePreparation      String?
+  twsSurfaceFinish           String?
+  twsExtentOfScanning        String?
+  twsDetailRows              String?
+
+  // ─── TANK UT THICKNESS MEASUREMENT (reportType = TANK_UTM) ───
+  // UT Thickness Measurement Parameters + repeatable Longitudinal Wave
+  // (0°) probe rows [{frequency, probeSize, serialNo}] + course/plate
+  // readings rows (12 / 3 / 6 / 9 o'clock clock positions, same row
+  // shape as the vessel clock rows):
+  //   [{moc, componentType, componentId, nominalThickness,
+  //     c12: [...], c3: [...], c6: [...], c9: [...]}]
+  tutmDateOfExamination      DateTime?
+  tutmTestingStandard        String?
+  tutmAcceptanceCriteria     String?
+  tutmUtProcedure            String?
+  tutmEquipmentMake          String?
+  tutmEquipmentModel         String?
+  tutmEquipmentSerialNo      String?
+  tutmCalibrationDueDate     DateTime?
+  tutmCableLengthAndType     String?
+  tutmLwProbeRows            String?
+  tutmTypeOfCrystal          String?
+  tutmCalibrationBlock       String?
+  tutmSurfaceTemperature     String?
+  tutmMethod                 String?
+  tutmCouplant               String?
+  tutmSurfacePreparation     String?
+  tutmSurfaceFinish          String?
+  tutmPlateRows              String?
+  tutmWallLossInReport       Boolean?
+
+  // ─── RLE REPORT (Remaining Life Evaluation) ───
+  // RLE is an independent report module that composes the existing Vessel
+  // sections (UT Thickness / Weld Scan / MPT / DPT — stored in the SAME
+  // vutm*/vws*/vmpt*/dpt* columns as those modules, untouched) plus a
+  // fifth Hardness Testing section. The hardness section's data (the
+  // Instrument Used parameters, the Inspection Summary info and the joint
+  // readings groups) is stored as ONE JSON blob shaped like the Hardness
+  // module's form state (subset): {instrument, summary, resultGroups}.
+  // Nullable — every existing report row keeps its stored value (null).
+  rleHardnessData           String?
+  // RLE Site Observation section (before UT Thickness): one JSON blob
+  // {internalDescription} for the Internal Inspection Description free
+  // text. External/Internal photographs live in ReportPhoto rows with
+  // the SITE_EXT / SITE_INT categories. Nullable — existing rows keep null.
+  rleSiteObservation        String?
+
+  // RLA (Remaining Life Assessment) section 4.1 — Shell: the Design Data
+  // inputs, Long/Short-Term corrosion-rate inspection history, selected
+  // corrosion rate and inspection recommendation, stored as one JSON blob
+  // ({design, lt, st, rateSelection, actualThickness, nextInspectionOverride}).
+  // Calculated results are recomputed on every render from these inputs
+  // (src/lib/rla-shell-calc.ts). Nullable — existing rows keep null.
+  rlaShellCalc              String?
+
+  // RLA (RLE) section 4.2 — Dish End Remanent Life Calculation: head type,
+  // geometry inputs, Long/Short-Term corrosion-rate inspection history and
+  // the inspection recommendation, stored as one JSON blob
+  // ({headType, design, lt, st, actualThickness, nextInspectionMonth}).
+  // Calculated results are recomputed on every render from these inputs
+  // (src/lib/rla-dish-calc.ts). Nullable — existing rows keep null.
+  rlaDishCalc               String?
+
+  // RLA (RLE) — Nozzle Remanent Life Calculation: JSON blob of the nozzle
+  // entries ({nozzles: [{id, design, lt, st, actualThickness,
+  // nextInspectionMonth}, …]}) — each nozzle carries its own design data
+  // and corrosion/remaining-life blocks
+  // (src/lib/rla-nozzle-calc.ts). Results are recomputed on every render.
+  // Nullable — existing rows keep null.
+  rlaNozzleCalc             String?
+
+  // RLA first page: the selected reference-diagram image layout —
+  // "PORTRAIT" | "LANDSCAPE" (standard fixed containers on the cover).
+  // Null → LANDSCAPE (the previous full-width behaviour).
+  rleFrontImageLayout       String?
+
+  isDemo                   Boolean  @default(false)
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  client      Client      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  plant       Plant       @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  inspector   User        @relation("PipelineInspectionInspector", fields: [inspectorId], references: [id])
+  approver    User?       @relation("PipelineInspectionApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  returnedBy  User?       @relation("PipelineInspectionReturnedBy", fields: [returnedById], references: [id], onDelete: SetNull)
+  measurements ThicknessMeasurement[]
+  visualObservations VisualInspectionObservation[]
+  dptObservations DptObservation[]
+  revisions   ReportRevision[]
+  reportPhotos ReportPhoto[]
+  drawingLinks DrawingInspectionLink[]
+  certificates InspectionCertificate[]
+
+  @@unique([clientId, reportNumber])
+  @@index([clientId])
+  @@index([plantId])
+  @@index([inspectorId])
+  @@index([status])
+  @@index([reportType])
+  vesselThicknessRows VesselThicknessRow[]
+}
+
+// =====================================================
+// THICKNESS MEASUREMENT ROW
+// =====================================================
+// One row per measurement point. The first two columns (Dia mm (inch),
+// Pipe Schedule) are stored as structured values; the third column
+// (Nominal Thickness) is calculated from PipeStandard and may be
+// overridden only with a recorded reason. The four clock-position
+// measurements support an explicit status (Measured | NotMeasured |
+// NotApplicable) so missing data is never converted to zero.
+
+model ThicknessMeasurement {
+  id                    String   @id @default(cuid())
+  pipelineInspectionId String
+  pointNo               String   // free text, e.g. "P-1"
+  sortOrder             Int      @default(0)
+
+  // ─── Multi-table grouping (additive, default "default") ───
+  // When a Thickness report contains multiple tables, each row belongs to
+  // exactly one table group. Existing rows (and any new row in a
+  // single-table report) get "default" — so the existing single-table
+  // workflow keeps working unchanged. The list of table groups itself is
+  // stored as JSON on the parent PipelineInspection.thicknessTablesConfig.
+  tableGroup            String   @default("default")
+
+  // First two fixed columns
+  pipeSizeInch          String   // e.g. "2", "1/2", "6" (matches PipeStandard.nominalSizeInch)
+  pipeSchedule          String   // e.g. "SCH 40", "STD"
+
+  // Third column (calculated from standards; override captured separately)
+  nominalThicknessMm    Float?   // snapshot from PipeStandard at row creation/update
+  nominalOverride       Float?   // authorized override value (with reason at report level)
+  standardId            String?  // FK to PipeStandard used to compute nominalThicknessMm
+
+  // Fourth column
+  componentTypeId        String?
+  componentTypeCode      String   // snapshot code (PIPE | ELBOW | TEE | REDUCER | FLANGE | OTHER)
+
+  // Columns 5-9: clock-position measurements with explicit status
+  northMm               Float?
+  northStatus            String   @default("NotMeasured") // Measured | NotMeasured | NotApplicable
+  eastMm                 Float?
+  eastStatus             String   @default("NotMeasured")
+  southMm               Float?
+  southStatus            String   @default("NotMeasured")
+  westMm                 Float?
+  westStatus             String   @default("NotMeasured")
+
+  // Column 10: observed minimum (calculated; null if no valid measurements)
+  observedMinimumMm     Float?
+  observedMinimumOverride Float? // authorized override with reason
+
+  // Column 11: findings / comments
+  findingsComments      String?
+  // Custom column values stored as JSON: {"col_id_1": "5.2", "col_id_2": "N/A"}
+  // Each key corresponds to a custom column defined on the parent PipelineInspection.
+  customColumnValues    String?
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  pipelineInspection    PipelineInspection @relation(fields: [pipelineInspectionId], references: [id], onDelete: Cascade)
+  componentType         ComponentType?     @relation(fields: [componentTypeId], references: [id], onDelete: SetNull)
+  standard              PipeStandard?      @relation(fields: [standardId], references: [id], onDelete: SetNull)
+
+  @@index([pipelineInspectionId])
+  @@index([pipeSizeInch, pipeSchedule])
+}
+
+// =====================================================
+// VISUAL INSPECTION OBSERVATION ROW
+// =====================================================
+// One row per inspection point for the Pipeline Visual Inspection Report.
+// Each row captures the visual condition at a distinct point/location along
+// the pipeline. Photos are linked via the existing ReportPhoto model and
+// can be associated with a specific observation via photoObsId below.
+
+model VisualInspectionObservation {
+  id                          String   @id @default(cuid())
+  pipelineInspectionId        String
+  pointNo                     String   // e.g. "V-1", "PIP-001"
+  sortOrder                   Int      @default(0)
+  location                    String?  // Inspection Point / Location (free text)
+
+  // Visual inspection fields
+  pipelineCondition           String?  // Pipeline Condition (Good / Fair / Poor / etc.)
+  externalSurfaceCondition    String?  // External Surface Condition
+  coatingPaintCondition       String?  // Coating / Paint Condition
+  corrosionObserved           String?  // Corrosion Observed (None / Light / Moderate / Severe)
+  leakageObserved             String?  // Leakage Observed (Yes / No / Suspected)
+  damageOrDeformation         String?  // Damage or Deformation
+  supportsHangersCondition    String?  // Supports and Hangers Condition
+  weldJointCondition          String?  // Weld Joint Condition
+  insulationCondition         String?  // Insulation Condition (if applicable)
+  findings                    String?  // Findings (free text)
+  recommendations             String?  // Recommendations (free text)
+  inspectorComments           String?  // Inspector Comments (free text)
+
+  createdAt                   DateTime @default(now())
+  updatedAt                   DateTime @updatedAt
+
+  pipelineInspection          PipelineInspection @relation(fields: [pipelineInspectionId], references: [id], onDelete: Cascade)
+
+  @@index([pipelineInspectionId])
+}
+
+// =====================================================
+// REPORT REVISION HISTORY
+// =====================================================
+// Every save of an Approved report creates a new revision snapshot.
+// Earlier revisions remain accessible for audit / retrieval.
+
+model ReportRevision {
+  id                String   @id @default(cuid())
+  pipelineInspectionId String
+  revisionNumber    Int
+  revisionDate      DateTime @default(now())
+  // Each revision tracks its own status in the approval workflow:
+  //   Draft | Submitted for Review | Returned for Revision | Approved | Changes Pending Review | Superseded
+  // A revision is "Superseded" once a later revision is approved.
+  status            String   @default("Draft")
+  revisedById       String?
+  revisedByName     String?
+  // Snapshot of the report header at this revision (for display + audit)
+  changeDescription String?
+  pdfPath           String?
+  snapshotData      String?  // JSON snapshot of the full report at this revision
+  // Review fields (when admin reviews this specific revision)
+  reviewComments    String?
+  approvedById      String?
+  approvedAt       DateTime?
+  approvedByName   String?
+  createdAt         DateTime @default(now())
+
+  pipelineInspection PipelineInspection @relation(fields: [pipelineInspectionId], references: [id], onDelete: Cascade)
+  revisedBy          User?             @relation("ReportRevisionRevisedBy", fields: [revisedById], references: [id], onDelete: SetNull)
+  approvedBy         User?             @relation("ReportRevisionApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@index([pipelineInspectionId])
+  @@index([status])
+}
+
+// =====================================================
+// REPORT PHOTOS (persistent file storage)
+// =====================================================
+// Each photo is stored as a file on disk (storage/photos/) and tracked
+// in this table with its filename, caption, and upload metadata.
+// Photos are included in the generated PDF and preserved with approved
+// report revisions.
+
+model ReportPhoto {
+  id                   String   @id @default(cuid())
+  pipelineInspectionId String
+  fileName             String   // original file name from upload
+  filePath             String   // absolute path on disk (storage/photos/...)
+  fileSize             Int      // bytes
+  mimeType             String   // image/jpeg, image/png, etc.
+  caption              String?  // optional: "Overall pipeline view", "Corrosion observed", etc.
+  sortOrder            Int      @default(0)
+  // Category: "PRIMARY" = primary inspection photo (first page of PDF),
+  //           "INSPECTION" = regular inspection photo (gallery section).
+  // When the primary photo is uploaded via /primary-photo, the ReportPhoto
+  // row is tagged PRIMARY so it can be excluded from the Inspection
+  // Photographs gallery. Regular photo uploads are tagged INSPECTION.
+  category             String   @default("INSPECTION")
+  uploadedById         String?
+  uploadedByName       String?
+  createdAt            DateTime @default(now())
+
+  pipelineInspection PipelineInspection @relation(fields: [pipelineInspectionId], references: [id], onDelete: Cascade)
+
+  @@index([pipelineInspectionId])
+  @@index([category])
+}
+
+// =====================================================
+// ENGINEERING DRAWINGS
+// =====================================================
+// Engineering drawings (AutoCAD DWG/DXF, PDF, images) uploaded by
+// admins/employees. Each drawing has metadata (title, number, type,
+// revision) and one or more file revisions stored on disk.
+// Drawings can be associated with clients, plants, equipment, and
+// inspection reports.
+
+model EngineeringDrawing {
+  id              String   @id @default(cuid())
+  title           String   // human-readable drawing title
+  drawingNumber   String   // e.g. "ISO-PIPE-001"
+  drawingType     String   // Plant Layout | P&ID | Isometric | Pipeline Layout | GA | Mechanical | Structural | Electrical | Instrumentation | Other
+  description     String?
+  
+  clientId        String
+  plantId         String?
+  equipmentId     String?  // optional link to Equipment Master
+  
+  // Which revision is currently active
+  activeRevisionId String?
+  
+  isDemo          Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  client          Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  plant           Plant?       @relation(fields: [plantId], references: [id], onDelete: SetNull)
+  equipment       Equipment?   @relation(fields: [equipmentId], references: [id], onDelete: SetNull)
+  revisions       DrawingRevision[]
+  inspectionLinks DrawingInspectionLink[]
+  
+  @@unique([clientId, drawingNumber])
+  @@index([clientId])
+  @@index([plantId])
+  @@index([equipmentId])
+  @@index([drawingType])
+}
+
+model DrawingRevision {
+  id              String   @id @default(cuid())
+  drawingId       String
+  revisionNumber  String   // "Rev 0", "Rev 1", "Rev 2", etc.
+  revisionDate    DateTime @default(now())
+  
+  // File storage
+  fileName        String   // original filename from upload
+  filePath        String   // absolute path on disk (storage/drawings/...)
+  fileSize        Int      // bytes
+  mimeType        String   // detected MIME type
+  fileExtension   String   // .dwg, .dxf, .pdf, .png, etc.
+  
+  // Preview (for image/PDF formats only; null for DWG/DXF)
+  previewPath     String?  // path to generated preview image (if applicable)
+  
+  // Upload metadata
+  uploadedById    String?
+  uploadedByName  String?
+  notes           String?
+  isActive        Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  
+  drawing         EngineeringDrawing @relation(fields: [drawingId], references: [id], onDelete: Cascade)
+  
+  @@index([drawingId])
+  @@index([isActive])
+}
+
+// Links drawings to specific inspection reports
+model DrawingInspectionLink {
+  id                      String   @id @default(cuid())
+  drawingId               String
+  drawingRevisionId       String?  // specific revision (null = use active)
+  pipelineInspectionId    String
+  attachedById            String?
+  attachedByName          String?
+  // Editable per-report caption ("Drawing 1", "Drawing 2", ... by default)
+  // shown directly below the drawing in the exported PDF. Null/empty = the
+  // automatic sequence default is used.
+  caption                 String?
+  createdAt               DateTime @default(now())
+  
+  drawing                 EngineeringDrawing @relation(fields: [drawingId], references: [id], onDelete: Cascade)
+  pipelineInspection      PipelineInspection @relation(fields: [pipelineInspectionId], references: [id], onDelete: Cascade)
+  
+  @@unique([drawingId, pipelineInspectionId])
+  @@index([drawingId])
+  @@index([pipelineInspectionId])
+}
+
+// =====================================================
+// INSPECTION CERTIFICATES
+// =====================================================
+// Certificates uploaded for an inspection report, split into two
+// categories:
+//   EQUIPMENT — calibration certificates for instruments/equipment
+//   PERSONNEL — certificates associated with inspectors/personnel
+
+model InspectionCertificate {
+  id                   String   @id @default(cuid())
+  pipelineInspectionId String
+  category             String   // "EQUIPMENT" | "PERSONNEL"
+  title                String   // certificate name/title
+  caption              String?  // optional: manually-entered caption drawn ABOVE the
+                                // certificate in the report preview and PDF. Never
+                                // auto-filled from the filename — blank stays blank.
+  fileName             String   // original filename
+  filePath             String   // path on disk
+  fileSize             Int      // bytes
+  mimeType             String   // detected MIME type
+  fileExtension        String   // .pdf, .png, .jpg, .jpeg
+  sortOrder            Int      @default(0)
+  uploadedById         String?
+  uploadedByName       String?
+  createdAt            DateTime @default(now())
+
+  pipelineInspection   PipelineInspection @relation(fields: [pipelineInspectionId], references: [id], onDelete: Cascade)
+
+  @@index([pipelineInspectionId])
+  @@index([category])
+}
+
+// =====================================================
+// DPT / DPPT OBSERVATION ROW
+// =====================================================
+// One row per DPT inspection point. Serial numbers are auto-generated
+// (1, 2, 3...) and renumbered when rows are added/deleted.
+// Each row has: description, weld type, result (Accept/Reject),
+// remarks, and custom column values.
+
+model DptObservation {
+  id                    String   @id @default(cuid())
+  pipelineInspectionId  String
+  serialNo              Int      @default(1) // auto-generated sequential number
+  sortOrder             Int      @default(0)
+
+  description           String?  // Part Details — description of the inspected area/component
+  weldType              String?  // Type of Weld (Butt Weld, Fillet Weld, Other — custom value in customWeldType)
+  customWeldType        String?  // Free-text weld type when weldType = "Other" (DPT redesign)
+  weldDimension         String?  // Weld Dimension — typeable (DPT results redesign; null on legacy rows)
+  noOfJoints            String?  // No. of Joints — numeric-only (DPT/MPT results tables; null on legacy rows)
+  indicationType        String?  // Type of Indication (Linear / Rounded / custom — DPT results redesign; null on legacy rows)
+  indicationSize        String?  // Size of Indication (mm) — typeable
+  result                String   @default("Accept") // Legacy Accept | Reject select (kept for old rows + VESSEL_MPT; DPT UI writes observationResult instead)
+  remarks               String?  // Legacy remarks (kept for old rows; shown as Observation & Result fallback)
+  observationResult     String?  // Observation & Result — typeable (DPT results redesign; null on legacy rows)
+  resultStatus          String?  // Result dropdown: "Accepted" | "Rejected" (null = not selected); legacy rows keep this empty
+  resultCustom          String?  // Free-text custom result shown when resultStatus = "Custom" (RLE only)
+
+  // Custom column values stored as JSON: {"col_id_1": "value", ...}
+  customColumnValues    String?
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  pipelineInspection    PipelineInspection @relation(fields: [pipelineInspectionId], references: [id], onDelete: Cascade)
+
+  @@index([pipelineInspectionId])
+}
+
+// =====================================================
+// METRO INSPECTION REPORTS
+// =====================================================
+// Metro is a fourth main category (alongside Piping / Vessel / Tank).
+// Four independent report types live here, each reproducing its own
+// official reference document:
+//   METRO_MPT   — Magnetic Particle Inspection Report
+//   METRO_DPT   — Dye Penetrant Inspection Report
+//   METRO_UT    — Ultrasonic Test Report
+//   METRO_WPQT  — Welding Performance Qualification Test certificate
+// Stored completely independently from PipelineInspection. The
+// approval / revision workflow mirrors the existing one
+// (Draft → Submitted for Review → Approved / Returned for Revision →
+// Changes Pending Review). Type-specific form data lives in `formState`
+// (JSON, one shape per report type) so no destructive migration is ever
+// needed when a reference document gains a field.
+model MetroInspection {
+  id             String   @id @default(cuid())
+  reportNumber   String   // human-readable report number, e.g. "ATL/LAT-UG 04 MPT/2026/021"
+  reportType     String   // METRO_MPT | METRO_DPT | METRO_UT | METRO_WPQT
+  clientId       String
+  // Free-text location typed by the employee (any plant / yard /
+  // fabrication yard / project site / other location description).
+  // Legacy rows keep their plantId relation; new rows may have either.
+  location       String?
+    address                 String?  // Editable site/client address printed on the report (auto-filled from client or plant master data when a report is created)
+  plantId        String?
+  inspectionDate DateTime @default(now())
+
+  // Approval workflow — identical lifecycle to PipelineInspection.
+  status          String   @default("Draft")
+  submittedAt     DateTime? // last submit-for-review timestamp (see PipelineInspection)
+  revisionNumber  Int      @default(1)
+
+  inspectorId     String
+  inspectorName   String   // editable — inspector's name as typed by the user
+
+  // ALL type-specific form data (info fields, result-table rows,
+  // conclusion text, WPQT certificate photo reference, sign-off cells)
+  // stored as JSON. Plain strings inside; never executable content.
+  formState       String?
+
+  pdfPath         String?
+
+  // Approval tracking (when admin approves)
+  approvedById    String?
+  approvedAt      DateTime?
+  approvedByName  String?
+  approvalNotes   String?
+
+  // Return-for-revision tracking (when admin returns the report)
+  returnedById    String?
+  returnedAt      DateTime?
+  reviewComments  String?
+
+  currentApprovedRevisionId String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  client    Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  plant     Plant? @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  inspector User   @relation("MetroInspectionInspector", fields: [inspectorId], references: [id], onDelete: Cascade)
+  approvedBy User? @relation("MetroInspectionApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  returnedBy User? @relation("MetroInspectionReturnedBy", fields: [returnedById], references: [id], onDelete: SetNull)
+
+  photos    MetroPhoto[]
+  revisions MetroReportRevision[]
+
+  @@unique([clientId, reportNumber])
+  @@index([status])
+  @@index([reportType])
+}
+
+// Photographs for Metro reports — same persistent on-disk storage model
+// as ReportPhoto (files live under storage/photos/). Gallery photos use
+// category "INSPECTION" (unlimited); the dedicated single WPQT
+// certificate photograph uses category "CERTIFICATE" (exactly one per
+// report, managed exclusively by the WPQT photo box).
+model MetroPhoto {
+  id                String   @id @default(cuid())
+  metroInspectionId String
+  fileName          String
+  filePath          String   // absolute path on disk (storage/photos/...)
+  fileSize          Int
+  mimeType          String
+  caption           String?
+  sortOrder         Int      @default(0)
+  // "INSPECTION" (gallery, unlimited) | "CERTIFICATE" (WPQT single box)
+  category          String   @default("INSPECTION")
+  uploadedById      String?
+  uploadedByName    String?
+  createdAt         DateTime @default(now())
+
+  metroInspection MetroInspection @relation(fields: [metroInspectionId], references: [id], onDelete: Cascade)
+
+  @@index([metroInspectionId])
+  @@index([category])
+}
+
+// Revision snapshots for Metro reports — mirrors ReportRevision so the
+// existing revision workflow behaviour is preserved for Metro reports.
+model MetroReportRevision {
+  id                 String   @id @default(cuid())
+  metroInspectionId  String
+  revisionNumber     Int
+  revisionDate       DateTime @default(now())
+  status             String   @default("Draft")
+  revisedById        String?
+  revisedByName      String?
+  changeDescription  String?
+  pdfPath            String?
+  snapshotData       String?  // JSON snapshot of the full report at this revision
+  reviewComments     String?
+  approvedById       String?
+  approvedAt         DateTime?
+  approvedByName     String?
+  createdAt          DateTime @default(now())
+
+  metroInspection MetroInspection @relation(fields: [metroInspectionId], references: [id], onDelete: Cascade)
+  revisedBy       User?           @relation("MetroReportRevisionRevisedBy", fields: [revisedById], references: [id], onDelete: SetNull)
+  approvedBy      User?           @relation("MetroReportRevisionApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@index([metroInspectionId])
+  @@index([status])
+}
+
+// =====================================================
+// RLA — REMAINING LIFE ASSESSMENT (fifth main category)
+// =====================================================
+// Independent storage, exactly like MetroInspection: nothing in the
+// Piping / Vessel / Tank / Metro tables is touched. All first-page form
+// data (main image path, sign-off blocks) lives in `formState` JSON —
+// future RLA sections extend this record without schema churn.
+model RlaAssessment {
+  id             String   @id @default(cuid())
+  reportNumber   String   // human-readable report number
+  reportType     String   @default("RLA_FIRST_PAGE") // future RLA sections add types
+  clientId       String
+  // Free-text location (plant / yard / project site), same as Metro.
+  location       String?
+    address                 String?  // Editable site/client address printed on the report (auto-filled from client or plant master data when a report is created)
+  plantId        String?
+  inspectionDate DateTime @default(now())
+
+  // Approval workflow — identical lifecycle to PipelineInspection/Metro.
+  status          String   @default("Draft")
+  submittedAt     DateTime? // last submit-for-review timestamp (see PipelineInspection)
+  revisionNumber  Int      @default(1)
+
+  inspectorId     String
+  inspectorName   String
+
+  // ALL RLA form data (main image reference, three sign-off blocks with
+  // name / designation / date / signature-image path) stored as JSON.
+  formState       String?
+
+  pdfPath         String?
+
+  // Approval tracking (when admin approves)
+  approvedById    String?
+  approvedAt      DateTime?
+  approvedByName  String?
+  approvalNotes   String?
+
+  // Return-for-revision tracking (when admin returns the report)
+  returnedById    String?
+  returnedAt      DateTime?
+  reviewComments  String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  client     Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  plant      Plant? @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  inspector  User   @relation("RlaAssessmentInspector", fields: [inspectorId], references: [id], onDelete: Cascade)
+  approvedBy User?  @relation("RlaAssessmentApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  returnedBy User?  @relation("RlaAssessmentReturnedBy", fields: [returnedById], references: [id], onDelete: SetNull)
+
+  @@unique([clientId, reportNumber])
+  @@index([status])
+}
+
+// =====================================================
+// VBT — VACUUM BOX TESTING (sixth main category)
+// =====================================================
+// Independent storage, exactly like MetroInspection / RlaAssessment: the
+// Piping / Vessel / Tank / Metro / RLA tables are not touched. All report
+// content (tank block, sign-off, results, observations, test parameters,
+// tank technical details, reference standards, inspection activities)
+// lives in the `formState` JSON column. Images are VbtPhoto rows:
+//   DRAWING      = tank bottom plate drawing (single, replace)
+//   INSPECTION   = vacuum box test photographs (gallery)
+//   CERTIFICATE  = calibration certificates (gallery)
+//   SIGN_*       = optional signature scans for the cover sign-off
+model VbtInspection {
+  id             String   @id @default(cuid())
+  reportNumber   String   // e.g. "ATL/VBT/CIL-VZG/MAY-2025/01"
+  reportType     String   @default("VBT")
+  clientId       String
+  plantId        String?
+  location       String?  // free-text location (mirrors Metro)
+    address                 String?  // Editable site/client address printed on the report (auto-filled from client or plant master data when a report is created)
+  inspectionDate DateTime @default(now())
+
+  // Approval workflow — identical lifecycle to the other families.
+  status          String   @default("Draft")
+  submittedAt     DateTime? // last submit-for-review timestamp (see PipelineInspection)
+  revisionNumber  Int      @default(1)
+
+  inspectorId     String
+  inspectorName   String   // editable inspector name
+
+  // ALL VBT-specific form data as JSON (plain strings inside).
+  formState       String?
+
+  pdfPath         String?
+
+  approvedById    String?
+  approvedAt      DateTime?
+  approvedByName  String?
+  approvalNotes   String?
+
+  returnedById    String?
+  returnedAt      DateTime?
+  reviewComments  String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  client     Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  plant      Plant? @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  inspector  User   @relation("VbtInspectionInspector", fields: [inspectorId], references: [id], onDelete: Cascade)
+  approvedBy User?  @relation("VbtInspectionApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  returnedBy User?  @relation("VbtInspectionReturnedBy", fields: [returnedById], references: [id], onDelete: SetNull)
+
+  photos VbtPhoto[]
+
+  @@unique([clientId, reportNumber])
+  @@index([status])
+}
+
+// Photographs / drawing / certificates / signatures for VBT reports —
+// same persistent on-disk storage model as ReportPhoto / MetroPhoto
+// (files live under storage/photos/).
+model VbtPhoto {
+  id                String   @id @default(cuid())
+  vbtInspectionId   String
+  fileName          String
+  filePath          String   // absolute path on disk (storage/photos/...)
+  fileSize          Int
+  mimeType          String
+  caption           String?
+  sortOrder         Int      @default(0)
+  // "INSPECTION" | "CERTIFICATE" | "DRAWING" | "SIGN_PREPARED" |
+  // "SIGN_REVIEWED" | "SIGN_APPROVED"
+  category          String   @default("INSPECTION")
+  uploadedById      String?
+  uploadedByName    String?
+  createdAt         DateTime @default(now())
+
+  vbtInspection VbtInspection @relation(fields: [vbtInspectionId], references: [id], onDelete: Cascade)
+
+  @@index([vbtInspectionId])
+  @@index([category])
+}
+
+// =====================================================
+// ECT — Eddy Current Testing (seventh main report module)
+// Same storage model as VBT: identity + workflow columns on the
+// inspection row; ALL report content (observations, equipment,
+// instrument, summary inputs, purpose, tube layout conventions,
+// tube-by-tube register, calibration, personnel) lives in the
+// `formState` JSON column. Images are EctPhoto rows.
+model EctInspection {
+  id             String   @id @default(cuid())
+  reportNumber   String   // e.g. "ATL/ECT/CIL-VZG/MAY-2025/01"
+  reportType     String   @default("ECT")
+  clientId       String
+  plantId        String?
+  location       String?
+    address                 String?  // Editable site/client address printed on the report (auto-filled from client or plant master data when a report is created)
+  inspectionDate DateTime @default(now())
+
+  status          String   @default("Draft")
+  submittedAt     DateTime? // last submit-for-review timestamp (see PipelineInspection)
+  revisionNumber  Int      @default(1)
+
+  inspectorId     String
+  inspectorName   String
+
+  formState       String?
+  pdfPath         String?
+
+  approvedById    String?
+  approvedAt      DateTime?
+  approvedByName  String?
+  approvalNotes   String?
+
+  returnedById    String?
+  returnedAt      DateTime?
+  reviewComments  String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  client     Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  plant      Plant? @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  inspector  User   @relation("EctInspectionInspector", fields: [inspectorId], references: [id], onDelete: Cascade)
+  approvedBy User?  @relation("EctInspectionApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  returnedBy User?  @relation("EctInspectionReturnedBy", fields: [returnedById], references: [id], onDelete: SetNull)
+
+  photos EctPhoto[]
+
+  @@unique([clientId, reportNumber])
+  @@index([status])
+}
+
+// Photographs / certificates / signatures for ECT reports — same persistent
+// on-disk storage model as VbtPhoto (files live under storage/photos/).
+model EctPhoto {
+  id                String   @id @default(cuid())
+  ectInspectionId   String
+  fileName          String
+  filePath          String
+  fileSize          Int
+  mimeType          String
+  caption           String?
+  sortOrder         Int      @default(0)
+  // "PRIMARY" | "TUBESHEET" (tube sheet photographs gallery) |
+  // "TUBE_LAYOUT" (single) | "CALIBRATION_RESULT" (single) |
+  // "INSTRUMENT" (instrument image, single) |
+  // "CERT_ECT_L3" | "CERT_ECT_L2" | "CERT_ECT_INSTRUMENT" |
+  // "SIGN_PREPARED" | "SIGN_REVIEWED" | "SIGN_APPROVED"
+  category          String   @default("TUBESHEET")
+  uploadedById      String?
+  uploadedByName    String?
+  createdAt         DateTime @default(now())
+
+  ectInspection EctInspection @relation(fields: [ectInspectionId], references: [id], onDelete: Cascade)
+
+  @@index([ectInspectionId])
+  @@index([category])
+}
+
+// =====================================================
+// RFET — Remote Field Electromagnetic Testing (eighth module entry).
+// Front page + navigation only for now: the technical sections stay
+// pending until the client's RFET reference document arrives.
+model RfetInspection {
+  id             String   @id @default(cuid())
+  reportNumber   String
+  reportType     String   @default("RFET")
+  clientId       String
+  plantId        String?
+  location       String?
+    address                 String?  // Editable site/client address printed on the report (auto-filled from client or plant master data when a report is created)
+  inspectionDate DateTime @default(now())
+
+  status          String   @default("Draft")
+  submittedAt     DateTime? // last submit-for-review timestamp (see PipelineInspection)
+  revisionNumber  Int      @default(1)
+
+  inspectorId     String
+  inspectorName   String
+
+  formState       String?
+  pdfPath         String?
+
+  approvedById    String?
+  approvedAt      DateTime?
+  approvedByName  String?
+  approvalNotes   String?
+
+  returnedById    String?
+  returnedAt      DateTime?
+  reviewComments  String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  client     Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  plant      Plant? @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  inspector  User   @relation("RfetInspectionInspector", fields: [inspectorId], references: [id], onDelete: Cascade)
+  approvedBy User?  @relation("RfetInspectionApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  returnedBy User?  @relation("RfetInspectionReturnedBy", fields: [returnedById], references: [id], onDelete: SetNull)
+
+  photos RfetPhoto[]
+
+  @@unique([clientId, reportNumber])
+  @@index([status])
+}
+
+model RfetPhoto {
+  id                String   @id @default(cuid())
+  rfetInspectionId  String
+  fileName          String
+  filePath          String
+  fileSize          Int
+  mimeType          String
+  caption           String?
+  sortOrder         Int      @default(0)
+  category          String   @default("PRIMARY")
+  uploadedById      String?
+  uploadedByName    String?
+  createdAt         DateTime @default(now())
+
+  rfetInspection RfetInspection @relation(fields: [rfetInspectionId], references: [id], onDelete: Cascade)
+
+  @@index([rfetInspectionId])
+  @@index([category])
+}
+
+// =====================================================
+// HARDNESS TESTING — ninth main report module.
+// Same storage model as VBT / ECT / RFET: identity + workflow columns on
+// the inspection row; ALL report content (item description, instrument,
+// inspection summary matrix, purpose, calibration standard, personnel)
+// lives in the `formState` JSON column. Images are HardnessPhoto rows.
+// Fully independent from every other module — none of them are touched.
+// =====================================================
+model HardnessInspection {
+  id             String   @id @default(cuid())
+  reportNumber   String   // e.g. "ATL/HARD/2026/01"
+  reportType     String   @default("HARDNESS")
+  clientId       String
+  plantId        String?
+  location       String?
+    address                 String?  // Editable site/client address printed on the report (auto-filled from client or plant master data when a report is created)
+  inspectionDate DateTime @default(now())
+
+  status          String   @default("Draft")
+  submittedAt     DateTime? // last submit-for-review timestamp (see PipelineInspection)
+  revisionNumber  Int      @default(1)
+
+  inspectorId     String
+  inspectorName   String
+
+  formState       String?
+
+  pdfPath         String?
+
+  approvedById    String?
+  approvedAt      DateTime?
+  approvedByName  String?
+  approvalNotes   String?
+
+  returnedById    String?
+  returnedAt      DateTime?
+  reviewComments  String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  client     Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  plant      Plant? @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  inspector  User   @relation("HardnessInspectionInspector", fields: [inspectorId], references: [id], onDelete: Cascade)
+  approvedBy User?  @relation("HardnessInspectionApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  returnedBy User?  @relation("HardnessInspectionReturnedBy", fields: [returnedById], references: [id], onDelete: SetNull)
+
+  photos HardnessPhoto[]
+
+  @@unique([clientId, reportNumber])
+  @@index([status])
+}
+
+// Photographs / method images / calibration certificate for Hardness
+// reports — same persistent on-disk storage model as VbtPhoto / EctPhoto
+// (files live under storage/photos/).
+model HardnessPhoto {
+  id                  String   @id @default(cuid())
+  hardnessInspectionId String
+  fileName            String
+  filePath            String   // absolute path on disk (storage/photos/...)
+  fileSize            Int
+  mimeType            String
+  caption             String?
+  sortOrder           Int      @default(0)
+  // "CERTIFICATE" | "SIGN_PREPARED" | "SIGN_REVIEWED" | "SIGN_APPROVED"
+  category            String   @default("CERTIFICATE")
+  uploadedById        String?
+  uploadedByName      String?
+  createdAt           DateTime @default(now())
+
+  hardnessInspection HardnessInspection @relation(fields: [hardnessInspectionId], references: [id], onDelete: Cascade)
+
+  @@index([hardnessInspectionId])
+  @@index([category])
+}
+
+// =====================================================
+// UT (GOV) REPORTS — tenth main report category
+// =====================================================
+// Two INDEPENDENT report types share this table (they never merge):
+//   • VESSEL_UT  — Vessel UT  (government-format vessel ultrasonic testing)
+//   • PIPING_UT  — Piping UT  (government-format piping ultrasonic testing)
+// Same storage model as HardnessInspection / VbtInspection: the table holds
+// report identity + workflow columns; ALL report content (technical data,
+// nozzle/pipe rows, both measurement tables, parameters, remarks,
+// certification) lives in the formState JSON column. Drawings, photographs
+// and certificates are UtGovPhoto rows on disk (storage/photos/).
+model UtGovReport {
+  id             String   @id @default(cuid())
+  reportNumber   String   // e.g. "ATL/UTGOV/2026/01"
+  // "VESSEL_UT" | "PIPING_UT"
+  reportType     String
+  clientId       String
+  plantId        String?
+  location       String?
+    address                 String?  // Editable site/client address printed on the report (auto-filled from client or plant master data when a report is created)
+  inspectionDate DateTime @default(now())
+
+  status          String   @default("Draft")
+  submittedAt     DateTime?
+  revisionNumber  Int      @default(1)
+
+  inspectorId     String
+  inspectorName   String
+
+  formState       String?
+
+  pdfPath         String?
+
+  approvedById    String?
+  approvedAt      DateTime?
+  approvedByName  String?
+  approvalNotes   String?
+
+  returnedById    String?
+  returnedAt      DateTime?
+  reviewComments  String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  client     Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  plant      Plant? @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  inspector  User   @relation("UtGovReportInspector", fields: [inspectorId], references: [id], onDelete: Cascade)
+  approvedBy User?  @relation("UtGovReportApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  returnedBy User?  @relation("UtGovReportReturnedBy", fields: [returnedById], references: [id], onDelete: SetNull)
+
+  photos UtGovPhoto[]
+
+  @@unique([clientId, reportNumber])
+  @@index([status])
+}
+
+// Uploads for UT (GOV) reports — same persistent on-disk storage model as
+// HardnessPhoto / VbtPhoto (files live under storage/photos/). Categories:
+//   DRAWING          — vessel drawing / pipeline isometric (single; re-upload
+//                      replaces, one full PDF page per drawing)
+//   PHOTO            — Photographs – External Inspection (gallery)
+//   CERT_ASNT_L2     — ASNT NDT UT Level-2 certificates (gallery)
+//   CERT_INSTRUMENT  — UT instrument calibration certificates (gallery)
+//   SIGN_PREPARED / SIGN_REVIEWED / SIGN_APPROVED — front-page signature scans
+//   SIGN_TESTED / SIGN_VERIFIED — certification-block signature scans
+model UtGovPhoto {
+  id              String   @id @default(cuid())
+  utGovReportId   String
+  fileName        String
+  filePath        String   // absolute path on disk (storage/photos/...)
+  fileSize        Int
+  mimeType        String
+  caption         String?
+  sortOrder       Int      @default(0)
+  category        String   @default("PHOTO")
+  uploadedById    String?
+  uploadedByName  String?
+  createdAt       DateTime @default(now())
+
+  utGovReport UtGovReport @relation(fields: [utGovReportId], references: [id], onDelete: Cascade)
+
+  @@index([utGovReportId])
+  @@index([category])
+}
+
+// =====================================================
+// BORESCOPE INSPECTION REPORT — ELEVENTH main category.
+// Fully independent storage (same model as UtGovReport): identity +
+// workflow columns on BorescopeInspection, ALL report content in the
+// formState JSON column. Nothing else is shared or affected.
+// =====================================================
+model BorescopeInspection {
+  id             String   @id @default(cuid())
+  reportNumber   String   // e.g. "BSC/001"
+  // Fixed module type — the Borescope module has a single report variant.
+  reportType     String   @default("BORES")
+  clientId       String
+  plantId        String?
+  location       String?
+    address                 String?  // Editable site/client address printed on the report (auto-filled from client or plant master data when a report is created)
+  inspectionDate DateTime @default(now())
+
+  status          String   @default("Draft")
+  submittedAt     DateTime?
+  revisionNumber  Int      @default(1)
+
+  inspectorId     String
+  inspectorName   String
+
+  formState       String?
+
+  pdfPath         String?
+
+  approvedById    String?
+  approvedAt      DateTime?
+  approvedByName  String?
+  approvalNotes   String?
+
+  returnedById    String?
+  returnedAt      DateTime?
+  reviewComments  String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  client     Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  plant      Plant? @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  inspector  User   @relation("BorescopeReportInspector", fields: [inspectorId], references: [id], onDelete: Cascade)
+  approvedBy User?  @relation("BorescopeReportApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  returnedBy User?  @relation("BorescopeReportReturnedBy", fields: [returnedById], references: [id], onDelete: SetNull)
+
+  photos BorescopePhoto[]
+
+  @@unique([clientId, reportNumber])
+  @@index([status])
+}
+
+// Uploads for Borescope reports — same persistent on-disk storage model as
+// UtGovPhoto (files live under storage/photos/). Categories:
+//   TUBE_LAYOUT — the "Photographs – Tube Layout" image (single; re-upload
+//                 replaces, printed fitted on its section page)
+//   TUBE        — per-tube inspection photographs (gallery; each photo is
+//                 linked to its BorescopeTubeEntry via tubeId)
+model BorescopePhoto {
+  id                String   @id @default(cuid())
+  borescopeReportId String
+  fileName          String
+  filePath          String   // absolute path on disk (storage/photos/...)
+  fileSize          Int
+  mimeType          String
+  caption           String?
+  sortOrder         Int      @default(0)
+  category          String   @default("TUBE")
+  tubeId            String?
+  uploadedById      String?
+  uploadedByName    String?
+  createdAt         DateTime @default(now())
+
+  borescopeReport BorescopeInspection @relation(fields: [borescopeReportId], references: [id], onDelete: Cascade)
+
+  @@index([borescopeReportId])
+  @@index([category])
+}
+
+// =====================================================
+// HOSE SCOPE INSPECTION REPORTS — twelfth main report category
+// =====================================================
+// Same storage model as HardnessInspection / BorescopeInspection: the table
+// holds report identity + workflow columns; ALL report content (front-page
+// details, hose inspection rows, sign-off, notes) lives in the formState
+// JSON column. Photographs are HoseScopePhoto rows on disk (storage/photos/):
+//   PRIMARY      — front-page inspection photograph (single, replaces)
+//   TUBE_LAYOUT  — tube layout drawing/image (exactly ONE, replaces)
+//   PHOTO        — inspection photograph gallery (unlimited, 2×3 per PDF page)
+//   SIGN_PREPARED / SIGN_REVIEWED / SIGN_APPROVED — cover signature scans
+model HoseScopeInspection {
+  id             String   @id @default(cuid())
+  reportNumber   String   // e.g. "HS/001"
+  reportType     String   @default("HOSE_SCOPE")
+  clientId       String
+  plantId        String?
+  location       String?
+    address                 String?  // Editable site/client address printed on the report (auto-filled from client or plant master data when a report is created)
+  inspectionDate DateTime @default(now())
+
+  status          String   @default("Draft")
+  submittedAt     DateTime?
+  revisionNumber  Int      @default(1)
+
+  inspectorId     String
+  inspectorName   String
+
+  formState       String?
+
+  pdfPath         String?
+
+  approvedById    String?
+  approvedAt      DateTime?
+  approvedByName  String?
+  approvalNotes   String?
+
+  returnedById    String?
+  returnedAt      DateTime?
+  reviewComments  String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  client     Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  plant      Plant? @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  inspector  User   @relation("HoseScopeReportInspector", fields: [inspectorId], references: [id], onDelete: Cascade)
+  approvedBy User?  @relation("HoseScopeReportApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  returnedBy User?  @relation("HoseScopeReportReturnedBy", fields: [returnedById], references: [id], onDelete: SetNull)
+
+  photos HoseScopePhoto[]
+
+  @@unique([clientId, reportNumber])
+  @@index([status])
+}
+
+model HoseScopePhoto {
+  id                    String   @id @default(cuid())
+  hoseScopeInspectionId String
+  fileName              String
+  filePath              String   // absolute path on disk (storage/photos/...)
+  fileSize              Int
+  mimeType              String
+  caption               String?
+  sortOrder             Int      @default(0)
+  // "PRIMARY" | "TUBE_LAYOUT" | "PHOTO" | "SIGN_PREPARED" | "SIGN_REVIEWED" | "SIGN_APPROVED"
+  category              String   @default("PHOTO")
+  uploadedById          String?
+  uploadedByName        String?
+  createdAt             DateTime @default(now())
+
+  hoseScopeInspection HoseScopeInspection @relation(fields: [hoseScopeInspectionId], references: [id], onDelete: Cascade)
+
+  @@index([hoseScopeInspectionId])
+  @@index([category])
+}
+
+// =====================================================
+// TANK – REMAINING LIFE ASSESSMENT (TANK RLA) — thirteenth main category
+// =====================================================
+// A COMPLETELY SEPARATE report type: not combined with Vessel RLA
+// (RlaAssessment), Pipeline RLA or any existing Tank inspection report.
+// Same storage model as RlaAssessment: the table holds report identity +
+// workflow columns; ALL report content (cover details, technical data,
+// shell courses, UT readings, roof/nozzle/bottom sections, sign-offs,
+// drawings, photographs, certificates) lives in the formState JSON column.
+// Images are files on disk under storage/tank-rla/ referenced by path
+// inside formState (same upload-endpoint pattern as the RLA module).
+model TankRlaAssessment {
+  id             String   @id @default(cuid())
+  reportNumber   String   // e.g. "TRLA/001"
+  reportType     String   @default("TANK_RLA")
+  clientId       String
+  plantId        String?
+  location       String?
+    address                 String?  // Editable site/client address printed on the report (auto-filled from client or plant master data when a report is created)
+  inspectionDate DateTime @default(now())
+
+  status          String   @default("Draft")
+  submittedAt     DateTime?
+  revisionNumber  Int      @default(1)
+
+  inspectorId     String
+  inspectorName   String
+
+  formState       String?
+
+  pdfPath         String?
+
+  approvedById    String?
+  approvedAt      DateTime?
+  approvedByName  String?
+  approvalNotes   String?
+
+  returnedById    String?
+  returnedAt      DateTime?
+  reviewComments  String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  client     Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  plant      Plant? @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  inspector  User   @relation("TankRlaReportInspector", fields: [inspectorId], references: [id], onDelete: Cascade)
+  approvedBy User?  @relation("TankRlaReportApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  returnedBy User?  @relation("TankRlaReportReturnedBy", fields: [returnedById], references: [id], onDelete: SetNull)
+
+  @@unique([clientId, reportNumber])
+  @@index([status])
+}
+
+// =====================================================
+// VESSEL THICKNESS ROWS (equipmentType = VESSEL)
+// Individual thickness reading rows for vessel reports,
+// grouped into named tables via `tableGroup` (the table
+// list lives on the parent report's thicknessTablesConfig).
+// =====================================================
+model VesselThicknessRow {
+  id                   String             @id @default(cuid())
+  pipelineInspectionId String
+  pipelineInspection   PipelineInspection @relation(fields: [pipelineInspectionId], references: [id], onDelete: Cascade)
+  tableGroup           String             @default("default")
+  sortOrder            Int                @default(0)
+  component            String?
+  location             String?
+  gridPointNo          String?
+  nominalThicknessMm   Float?
+  measuredThicknessMm  Float?
+  result               String             @default("Accept")
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  @@index([pipelineInspectionId, tableGroup, sortOrder])
+}
